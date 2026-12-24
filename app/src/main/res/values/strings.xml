@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">KALADAM FAST KASHMIR VPN</string>
+    <string name="developer_name">MATEEN KHAN</string>
+    <string name="developer_credit">Developer: MATEEN KHAN</string>
+    <string name="vpn_notification_channel_name">VPN Tunnel Status</string>
+    <string name="vpn_notification_channel_desc">Shows active KALADAM FAST KASHMIR VPN connection state and speed telemetry.</string>
+    <string name="vpn_notification_connected">Protected via %1$s</string>
+    <string name="vpn_notification_connecting">Connecting to %1$s…</string>
+    <string name="vpn_notification_disconnect">Disconnect</string>
+    <string name="nav_tunnel">Tunnel</string>
+    <string name="nav_servers">Servers</string>
+    <string name="nav_settings">Settings</string>
+    <string name="status_disconnected">Not Protected</string>
+    <string name="status_connecting">Establishing Tunnel…</string>
+    <string name="status_connected">Protected</string>
+    <string name="status_error">Connection Failed</string>
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_verify_ip">Verify IP</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_add_server">Add Server</string>
+    <string name="action_save">Save</string>
+    <string name="action_test">Test</string>
+    <string name="action_delete">Delete</string>
+    <string name="cd_power_button">Toggle VPN connection</string>
+    <string name="cd_shield_logo">KALADAM FAST KASHMIR VPN logo</string>
+    <string name="cd_verify_ip">Verify current public IP address</string>
+    <string name="cd_refresh_servers">Refresh live server list</string>
+    <string name="cd_add_server">Add custom proxy server</string>
+    <string name="cd_clear_search">Clear search query</string>
+    <string name="cd_test_server">Test server latency</string>
+    <string name="cd_delete_server">Delete custom server</string>
+    <string name="cd_world_backdrop">Network map background</string>
+    <string name="cd_server_chevron">Select server</string>
+</resources>
