@@ -2,6 +2,8 @@
     <string name="app_name">KALADAM FAST KASHMIR VPN</string>
     <string name="developer_name">MATEEN KHAN</string>
     <string name="developer_credit">Developer: MATEEN KHAN</string>
+    <string name="watermark_action_committee">ACTION COMMITTEE</string>
+    <string name="cd_kashmir_flag">Azad Jammu and Kashmir flag</string>
     <string name="vpn_notification_channel_name">VPN Tunnel Status</string>
     <string name="vpn_notification_channel_desc">Shows active KALADAM FAST KASHMIR VPN connection state and speed telemetry.</string>
     <string name="vpn_notification_connected">Protected via %1$s</string>
@@ -26,8 +28,8 @@
     <string name="cd_power_button">Toggle VPN connection</string>
     <string name="cd_shield_logo">KALADAM FAST KASHMIR VPN logo</string>
     <string name="cd_verify_ip">Verify current public IP address</string>
-    <string name="cd_refresh_servers">Refresh live server list</string>
-    <string name="cd_add_server">Add custom proxy server</string>
+    <string name="cd_refresh_servers">Ping WireGuard servers</string>
+    <string name="cd_add_server">Import WireGuard config</string>
     <string name="cd_clear_search">Clear search query</string>
     <string name="cd_test_server">Test server latency</string>
     <string name="cd_delete_server">Delete custom server</string>

@@ -13,13 +13,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,7 +45,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -55,7 +54,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -63,11 +61,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import kotlin.math.cos
+import kotlin.math.sin
 import com.example.R
 import com.example.ui.theme.AeroColors
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.vpn.model.ConnectionState
+import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnRuntimeStatus
 import com.example.vpn.model.VpnServer
 import com.example.vpn.model.formatBytes
@@ -94,39 +95,13 @@ fun TunnelScreen(
         label = "tunnel_accent"
     )
 
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_world_mesh_1798122068066)
-    } else null
-
-    Box(
+    PremiumVpnBackdrop(
+        accentColor = accentColor,
+        showWorldMesh = true,
+        meshAlpha = if (status.state == ConnectionState.CONNECTED) 0.44f else 0.30f,
+        isConnected = status.state == ConnectionState.CONNECTED,
         modifier = modifier
-            .fillMaxSize()
-            .background(AeroColors.Bg)
     ) {
-        // Atmospheric world network backdrop
-        AsyncImage(
-            model = R.drawable.img_world_mesh_1798122068066,
-            contentDescription = stringResource(R.string.cd_world_backdrop),
-            placeholder = previewPainter,
-            error = previewPainter,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(if (status.state == ConnectionState.CONNECTED) 0.55f else 0.38f)
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to AeroColors.Bg.copy(alpha = 0.55f),
-                        0.45f to AeroColors.Bg.copy(alpha = 0.35f),
-                        0.85f to AeroColors.Bg.copy(alpha = 0.90f),
-                        1f to AeroColors.Bg
-                    )
-                )
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -140,62 +115,71 @@ fun TunnelScreen(
                     .fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Top brand bar
+                // Top luxury brand bar with exact Kashmir flag emblem
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 48.dp, height = 34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(
+                                    width = 1.dp,
+                                    brush = premiumGlassBorderBrush(accentColor, emphasized = status.state == ConnectionState.CONNECTED),
+                                    shape = RoundedCornerShape(8.dp)
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(AeroColors.SurfaceCardHigh)
-                                    .border(1.dp, AeroColors.RimBorder, RoundedCornerShape(12.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_shield_check),
-                                    contentDescription = stringResource(R.string.cd_shield_logo),
-                                    tint = accentColor,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.2.sp
-                                    ),
-                                    color = AeroColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = when (status.state) {
-                                        ConnectionState.CONNECTED -> "TUN · ${status.activeDnsIp}"
-                                        ConnectionState.CONNECTING -> "HANDSHAKE IN PROGRESS"
-                                        ConnectionState.ERROR -> "TUNNEL INTERRUPTED"
-                                        ConnectionState.DISCONNECTED -> "BY MATEEN KHAN"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = accentColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Image(
+                                painter = painterResource(R.drawable.ic_kashmir_flag_badge),
+                                contentDescription = stringResource(R.string.cd_kashmir_flag),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.2.sp
+                                ),
+                                color = AeroColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = when (status.state) {
+                                    ConnectionState.CONNECTED -> {
+                                        val p = status.activeServer?.protocol ?: VpnProtocol.WIREGUARD
+                                        "${if (p == VpnProtocol.OPENVPN) "OVPN" else "WG"} · ${status.activeDnsIp}"
+                                    }
+                                    ConnectionState.CONNECTING -> "HANDSHAKE IN PROGRESS"
+                                    ConnectionState.ERROR -> "TUNNEL INTERRUPTED"
+                                    ConnectionState.DISCONNECTED -> "BY MATEEN KHAN"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
 
-                    // Active protocol pill
+                    // Protocol pill
+                    val displayedProtocol = (if (status.state == ConnectionState.CONNECTED) {
+                        status.activeServer?.protocol
+                    } else null) ?: uiState.selectedServer?.protocol ?: VpnProtocol.WIREGUARD
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = AeroColors.SurfaceOverlay,
@@ -213,7 +197,7 @@ fun TunnelScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = uiState.selectedServer?.protocol?.displayName ?: "SOCKS5",
+                                text = displayedProtocol.badge,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = AeroColors.TextPrimary
                             )
@@ -236,12 +220,10 @@ fun TunnelScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (status.state == ConnectionState.CONNECTED) {
-                        formatDuration(uiState.elapsedMillis)
-                    } else if (status.state == ConnectionState.ERROR) {
-                        status.errorMessage ?: "Unable to connect to selected node"
-                    } else {
-                        "Tap shield to route web & Telegram traffic"
+                    text = when (status.state) {
+                        ConnectionState.CONNECTED -> formatDuration(uiState.elapsedMillis)
+                        ConnectionState.ERROR -> status.errorMessage ?: "Unable to start VPN tunnel"
+                        else -> "Tap shield to connect encrypted VPN tunnel"
                     },
                     style = if (status.state == ConnectionState.CONNECTED) {
                         MaterialTheme.typography.titleMedium.copy(
@@ -263,7 +245,6 @@ fun TunnelScreen(
 
                 Spacer(modifier = Modifier.height(26.dp))
 
-                // Hero Power Shield Orb
                 PowerShieldOrb(
                     state = status.state,
                     accentColor = accentColor,
@@ -272,7 +253,6 @@ fun TunnelScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Readiness pills when connected
                 if (status.state == ConnectionState.CONNECTED) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -285,12 +265,12 @@ fun TunnelScreen(
                         )
                         StatusChip(
                             iconRes = R.drawable.ic_send,
-                            label = "Telegram TCP",
+                            label = "Telegram",
                             tint = AeroColors.Cyan
                         )
                         StatusChip(
-                            iconRes = R.drawable.ic_dns,
-                            label = "${status.stats.dnsQueriesRelayed} DNS",
+                            iconRes = R.drawable.ic_shield_check,
+                            label = "TCP + UDP",
                             tint = AeroColors.EmeraldSoft
                         )
                     }
@@ -299,17 +279,15 @@ fun TunnelScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                 }
 
-                // Selected server quick-switcher card
                 SelectedServerCard(
                     server = uiState.selectedServer,
                     accentColor = accentColor,
-                    isFetching = uiState.isFetchingServers,
+                    isPinging = uiState.isPingingServers,
                     onClick = onOpenServers
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Real Public IP Card
                 IpVerificationCard(
                     status = status,
                     accentColor = accentColor,
@@ -318,19 +296,41 @@ fun TunnelScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Live Telemetry & Sparkline Card
                 TrafficTelemetryCard(
                     status = status,
+                    mtu = uiState.settings.mtu,
                     accentColor = accentColor
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
-                Text(
-                    text = stringResource(R.string.developer_credit),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AeroColors.TextMuted
-                )
                 Spacer(modifier = Modifier.height(20.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = AeroColors.SurfaceOverlay,
+                        border = BorderStroke(1.dp, AeroColors.GoldAccent.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = stringResource(R.string.watermark_action_committee),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = SpaceGroteskFontFamily,
+                                letterSpacing = 1.4.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.sp
+                            ),
+                            color = AeroColors.GoldAccent.copy(alpha = 0.9f),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.developer_credit),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AeroColors.TextMuted
+                    )
+                }
+                Spacer(modifier = Modifier.height(22.dp))
             }
         }
     }
@@ -380,12 +380,10 @@ private fun PowerShieldOrb(
             .scale(orbScale),
         contentAlignment = Alignment.Center
     ) {
-        // Animated radar/pulse rings
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val baseRadius = size.minDimension * 0.34f
 
-            // Ambient radial glow
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -399,7 +397,6 @@ private fun PowerShieldOrb(
                 center = center
             )
 
-            // Outer breathing wave when connected or connecting
             if (state == ConnectionState.CONNECTED || state == ConnectionState.CONNECTING) {
                 val r = baseRadius + (size.minDimension * 0.16f * pulse)
                 val a = (1f - pulse) * 0.55f
@@ -411,9 +408,45 @@ private fun PowerShieldOrb(
                 )
             }
 
-            // Crisp outer bezel ring
+            // Precision instrument dial tick marks
+            val tickInner = baseRadius + 21.dp.toPx()
+            val tickOuterMajor = baseRadius + 27.dp.toPx()
+            val tickOuterMinor = baseRadius + 24.dp.toPx()
+            for (i in 0 until 36) {
+                val angleRad = Math.toRadians(i * 10.0)
+                val isMajor = i % 3 == 0
+                val outerR = if (isMajor) tickOuterMajor else tickOuterMinor
+                val start = Offset(
+                    center.x + (tickInner * cos(angleRad)).toFloat(),
+                    center.y + (tickInner * sin(angleRad)).toFloat()
+                )
+                val end = Offset(
+                    center.x + (outerR * cos(angleRad)).toFloat(),
+                    center.y + (outerR * sin(angleRad)).toFloat()
+                )
+                drawLine(
+                    color = if (state == ConnectionState.CONNECTED) {
+                        accentColor.copy(alpha = if (isMajor) 0.55f else 0.25f)
+                    } else {
+                        Color.White.copy(alpha = if (isMajor) 0.22f else 0.10f)
+                    },
+                    start = start,
+                    end = end,
+                    strokeWidth = if (isMajor) 1.6.dp.toPx() else 1.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+
             drawCircle(
-                color = AeroColors.RimBorder,
+                brush = Brush.sweepGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = 0.55f),
+                        AeroColors.GoldAccent.copy(alpha = 0.25f),
+                        AeroColors.RimBorder.copy(alpha = 0.7f),
+                        accentColor.copy(alpha = 0.55f)
+                    ),
+                    center = center
+                ),
                 radius = baseRadius + 16.dp.toPx(),
                 center = center,
                 style = Stroke(width = 1.5.dp.toPx())
@@ -421,9 +454,12 @@ private fun PowerShieldOrb(
 
             if (state == ConnectionState.CONNECTING) {
                 drawArc(
-                    color = accentColor,
+                    brush = Brush.sweepGradient(
+                        colors = listOf(Color.Transparent, accentColor, AeroColors.GoldAccent),
+                        center = center
+                    ),
                     startAngle = sweep,
-                    sweepAngle = 95f,
+                    sweepAngle = 110f,
                     useCenter = false,
                     style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
                     topLeft = Offset(
@@ -437,7 +473,7 @@ private fun PowerShieldOrb(
                 )
             } else if (state == ConnectionState.CONNECTED) {
                 drawCircle(
-                    color = accentColor.copy(alpha = 0.85f),
+                    color = accentColor.copy(alpha = 0.88f),
                     radius = baseRadius + 16.dp.toPx(),
                     center = center,
                     style = Stroke(width = 3.dp.toPx())
@@ -445,10 +481,9 @@ private fun PowerShieldOrb(
             }
         }
 
-        // Clickable core button
         Surface(
             modifier = Modifier
-                .size(144.dp)
+                .size(146.dp)
                 .clip(CircleShape)
                 .testTag("power_toggle_button")
                 .clickable(onClick = onClick),
@@ -456,9 +491,12 @@ private fun PowerShieldOrb(
             color = AeroColors.SurfaceCardHigh,
             border = BorderStroke(
                 width = 2.dp,
-                color = accentColor.copy(alpha = if (state == ConnectionState.DISCONNECTED) 0.45f else 0.95f)
+                brush = premiumGlassBorderBrush(
+                    accent = accentColor,
+                    emphasized = state != ConnectionState.DISCONNECTED
+                )
             ),
-            shadowElevation = 12.dp
+            shadowElevation = 18.dp
         ) {
             Box(
                 modifier = Modifier
@@ -546,7 +584,7 @@ private fun StatusChip(
 private fun SelectedServerCard(
     server: VpnServer?,
     accentColor: Color,
-    isFetching: Boolean,
+    isPinging: Boolean,
     onClick: () -> Unit
 ) {
     Surface(
@@ -554,9 +592,9 @@ private fun SelectedServerCard(
             .fillMaxWidth()
             .testTag("selected_server_card")
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = AeroColors.SurfaceOverlay,
-        border = BorderStroke(1.dp, AeroColors.RimBorder)
+        border = BorderStroke(1.dp, premiumGlassBorderBrush(accentColor))
     ) {
         Row(
             modifier = Modifier
@@ -579,7 +617,7 @@ private fun SelectedServerCard(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = server?.name ?: if (isFetching) "Discovering live servers…" else "No server selected",
+                    text = server?.name ?: "No WireGuard server configured",
                     style = MaterialTheme.typography.titleSmall,
                     color = AeroColors.TextPrimary,
                     maxLines = 1,
@@ -587,23 +625,27 @@ private fun SelectedServerCard(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = server?.let {
-                        "${it.protocol.displayName} · ${it.endpoint}"
-                    } ?: "Tap to choose or add a SOCKS5/HTTP server",
+                    text = when {
+                        server == null -> "Tap to configure in VpnConfig.kt or import config"
+                        !server.isConfigured -> "Add ${server.protocol.displayName} config in VpnConfig.kt"
+                        isPinging -> "Measuring real ping…"
+                        server.protocol == VpnProtocol.OPENVPN -> "OPENVPN ${server.ovpnTransport} · ${server.endpoint}"
+                        else -> "WIREGUARD · ${server.endpoint}"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = AeroColors.TextSecondary,
+                    color = if (server?.isConfigured == false) AeroColors.Amber else AeroColors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (server?.latencyMs != null) {
+            if (server?.latencyMs != null && server.isOnline == true) {
                 val pingColor = when {
-                    server.latencyMs < 250 -> AeroColors.Emerald
-                    server.latencyMs < 700 -> AeroColors.Amber
+                    server.latencyMs < 90 -> AeroColors.Emerald
+                    server.latencyMs < 200 -> AeroColors.Amber
                     else -> AeroColors.Coral
                 }
                 Text(
-                    text = "${server.latencyMs}ms",
+                    text = "${server.latencyMs} ms",
                     style = MaterialTheme.typography.labelSmall,
                     color = pingColor,
                     modifier = Modifier.padding(end = 6.dp)
@@ -637,11 +679,14 @@ private fun IpVerificationCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = AeroColors.SurfaceOverlay,
         border = BorderStroke(
             1.dp,
-            if (ipChanged) AeroColors.Emerald.copy(alpha = 0.55f) else AeroColors.RimBorder
+            premiumGlassBorderBrush(
+                accent = if (ipChanged) AeroColors.Emerald else accentColor,
+                emphasized = ipChanged
+            )
         )
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -738,13 +783,14 @@ private fun IpVerificationCard(
 @Composable
 private fun TrafficTelemetryCard(
     status: VpnRuntimeStatus,
+    mtu: Int,
     accentColor: Color
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = AeroColors.SurfaceOverlay,
-        border = BorderStroke(1.dp, AeroColors.RimBorder)
+        border = BorderStroke(1.dp, premiumGlassBorderBrush(accentColor))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -771,7 +817,6 @@ private fun TrafficTelemetryCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Real-time dual sparkline Canvas
             SpeedSparkline(
                 downloadHistory = status.stats.downloadHistory,
                 uploadHistory = status.stats.uploadHistory,
@@ -783,19 +828,25 @@ private fun TrafficTelemetryCard(
             )
 
             Spacer(modifier = Modifier.height(8.dp))
+            val hsAgeText = if (status.stats.latestHandshakeMs > 0L) {
+                val secs = ((System.currentTimeMillis() - status.stats.latestHandshakeMs) / 1000L).coerceAtLeast(0L)
+                "Handshake: ${secs}s ago"
+            } else {
+                "Handshake: waiting"
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Active TCP flows: ${status.stats.activeTcpSessions}",
+                    text = hsAgeText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = AeroColors.TextMuted
+                    color = if (status.stats.latestHandshakeMs > 0L) accentColor else AeroColors.TextMuted
                 )
                 Text(
-                    text = "DNS relayed: ${status.stats.dnsQueriesRelayed}",
+                    text = "MTU: $mtu",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (status.stats.dnsQueriesRelayed > 0) accentColor else AeroColors.TextMuted
+                    color = AeroColors.TextMuted
                 )
             }
         }
@@ -864,7 +915,6 @@ private fun SpeedSparkline(
             1024L
         ).toFloat()
 
-        // Subtle baseline grid lines
         drawLine(
             color = AeroColors.RimBorder.copy(alpha = 0.5f),
             start = Offset(0f, size.height * 0.5f),

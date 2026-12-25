@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_aerotunnel_logo_1798122065907"
+        android:width="74dp"
+        android:height="74dp"
+        android:drawable="@drawable/ic_kashmir_flag_logo"
         android:gravity="center" />
 </layer-list>

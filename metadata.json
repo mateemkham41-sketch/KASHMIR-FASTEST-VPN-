@@ -1,6 +1,6 @@
 {
   "name": "KALADAM FAST KASHMIR VPN",
-  "description": "Lightweight Android VPN app by MATEEN KHAN using VpnService with real SOCKS5 and HTTP proxy tunneling, live public server discovery, split tunneling, and real IP verification.",
+  "description": "Android VPN app by MATEEN KHAN supporting real WireGuard (GoBackend) and OpenVPN 3 (libovpn3) tunnels, VpnConfig.kt management, .ovpn/.conf import, real ICMP ping sorting, split tunneling, and IP verification.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

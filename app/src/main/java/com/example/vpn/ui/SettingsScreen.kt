@@ -42,6 +42,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.AeroColors
@@ -67,14 +71,18 @@ fun SettingsScreen(
     var showAllApps by remember { mutableStateOf(false) }
     val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
-    Column(
+    PremiumVpnBackdrop(
+        accentColor = AeroColors.Cyan,
+        showWorldMesh = false,
         modifier = modifier
-            .fillMaxSize()
-            .background(AeroColors.Bg)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         Column(
             modifier = Modifier
                 .widthIn(max = 600.dp)
@@ -87,7 +95,7 @@ fun SettingsScreen(
                 color = AeroColors.TextPrimary
             )
             Text(
-                text = "DNS over proxy, MTU tuning, split tunneling & live diagnostics",
+                text = "DNS, MTU tuning, split tunneling & WireGuard/OpenVPN diagnostics",
                 style = MaterialTheme.typography.bodySmall,
                 color = AeroColors.TextSecondary
             )
@@ -98,9 +106,9 @@ fun SettingsScreen(
             SectionHeader(iconRes = R.drawable.ic_dns, title = "Anti-Leak DNS Resolver")
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = AeroColors.SurfaceCard,
-                border = BorderStroke(1.dp, AeroColors.RimBorder),
+                shape = RoundedCornerShape(22.dp),
+                color = AeroColors.SurfaceOverlay,
+                border = BorderStroke(1.dp, premiumGlassBorderBrush(AeroColors.Cyan)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
@@ -147,9 +155,9 @@ fun SettingsScreen(
             SectionHeader(iconRes = R.drawable.ic_tune, title = "Tunnel Engine")
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = AeroColors.SurfaceCard,
-                border = BorderStroke(1.dp, AeroColors.RimBorder),
+                shape = RoundedCornerShape(22.dp),
+                color = AeroColors.SurfaceOverlay,
+                border = BorderStroke(1.dp, premiumGlassBorderBrush(AeroColors.Cyan)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -198,7 +206,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1360, 1440, 1500).forEach { mtuValue ->
+                        listOf(1280, 1380, 1420).forEach { mtuValue ->
                             val selected = settings.mtu == mtuValue
                             FilterChip(
                                 selected = selected,
@@ -223,9 +231,9 @@ fun SettingsScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = AeroColors.SurfaceCard,
-                border = BorderStroke(1.dp, AeroColors.RimBorder),
+                shape = RoundedCornerShape(22.dp),
+                color = AeroColors.SurfaceOverlay,
+                border = BorderStroke(1.dp, premiumGlassBorderBrush(AeroColors.Cyan)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(vertical = 8.dp)) {
@@ -336,9 +344,9 @@ fun SettingsScreen(
             }
             Spacer(modifier = Modifier.height(6.dp))
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = AeroColors.SurfaceCard,
-                border = BorderStroke(1.dp, AeroColors.RimBorder),
+                shape = RoundedCornerShape(20.dp),
+                color = AeroColors.SurfaceOverlay,
+                border = BorderStroke(1.dp, premiumGlassBorderBrush(AeroColors.Cyan)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -347,12 +355,12 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "TUN: ${status.tunnelAddress}/32",
+                            text = "DNS: ${status.activeDnsIp}",
                             style = MaterialTheme.typography.labelSmall,
                             color = AeroColors.Cyan
                         )
                         Text(
-                            text = "Flows: ${status.stats.activeTcpSessions} · DNS: ${status.stats.dnsQueriesRelayed}",
+                            text = if (status.stats.latestHandshakeMs > 0L) "Connected OK" else "WG / OpenVPN ready",
                             style = MaterialTheme.typography.labelSmall,
                             color = AeroColors.TextSecondary
                         )
@@ -386,22 +394,45 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Honest architecture info card
+            // Honest architecture info card with exact Kashmir flag emblem
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = AeroColors.SurfaceCardHigh.copy(alpha = 0.6f),
-                border = BorderStroke(1.dp, AeroColors.RimBorder),
+                shape = RoundedCornerShape(20.dp),
+                color = AeroColors.SurfaceOverlay,
+                border = BorderStroke(1.dp, premiumGlassBorderBrush(AeroColors.Emerald, emphasized = false)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 40.dp, height = 28.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(1.dp, AeroColors.GoldAccent.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_kashmir_flag_badge),
+                                contentDescription = stringResource(R.string.cd_kashmir_flag),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "KALADAM FAST KASHMIR VPN",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = AeroColors.TextPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.watermark_action_committee),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AeroColors.GoldAccent
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "How KALADAM FAST KASHMIR VPN Works",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = AeroColors.TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Uses Android's real VpnService TUN interface and a lightweight pure-Kotlin TCP + DNS-over-TCP engine to route websites, apps, and Telegram through live SOCKS5 or HTTP CONNECT proxies. Changes take effect on the next reconnect. No accounts, no tracking, no ads.",
+                        text = "Supports both real WireGuard (GoBackend) and OpenVPN 3 (libovpn3) encrypted TCP & UDP tunnels for websites, apps, calls, and Telegram using servers configured in VpnConfig.kt or imported via .conf/.ovpn files. Offline servers are hidden automatically and online nodes sort by lowest real ping.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AeroColors.TextSecondary
                     )
@@ -429,6 +460,7 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(28.dp))
         }
+    }
     }
 }
 

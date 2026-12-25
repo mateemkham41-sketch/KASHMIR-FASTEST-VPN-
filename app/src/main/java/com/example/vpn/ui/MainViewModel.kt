@@ -6,20 +6,23 @@ import android.content.pm.PackageManager
 import android.net.VpnService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.vpn.data.VpnConfig
 import com.example.vpn.data.VpnPreferences
-import com.example.vpn.engine.AeroVpnService
-import com.example.vpn.engine.UpstreamProxyClient
+import com.example.vpn.engine.OpenVpnController
 import com.example.vpn.engine.VpnStateHolder
+import com.example.vpn.engine.WireGuardMonitorService
 import com.example.vpn.model.ConnectionState
 import com.example.vpn.model.DnsProvider
 import com.example.vpn.model.InstalledAppInfo
 import com.example.vpn.model.LogLevel
-import com.example.vpn.model.ProxyProtocol
+import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnRuntimeStatus
 import com.example.vpn.model.VpnServer
 import com.example.vpn.model.VpnSettings
+import com.example.vpn.model.parseOpenVpnConfig
+import com.example.vpn.model.parseWireGuardConfig
 import com.example.vpn.network.IpLookupClient
-import com.example.vpn.network.PublicServerFetcher
+import com.example.vpn.network.ServerPingProbe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -39,91 +42,88 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 
-enum class ServerFilter(val label: String) {
-    ALL("All"),
-    FASTEST("Online"),
-    SOCKS5("SOCKS5"),
-    HTTP("HTTP"),
-    CUSTOM("Custom")
+enum class ProtocolFilter(val label: String) {
+    ALL("All Online"),
+    WIREGUARD("WireGuard"),
+    OPENVPN("OpenVPN")
 }
 
-data class ProbeResult(
-    val isTesting: Boolean = false,
-    val latencyMs: Int? = null,
-    val error: String? = null
-)
-
 data class AppUiState(
+    val configServers: List<VpnServer> = emptyList(),
     val customServers: List<VpnServer> = emptyList(),
-    val publicServers: List<VpnServer> = emptyList(),
     val selectedServerId: String? = null,
-    val isFetchingServers: Boolean = false,
-    val isTestingServers: Boolean = false,
-    val serverError: String? = null,
-    val lastFetchMillis: Long = 0L,
+    val isPingingServers: Boolean = false,
     val searchQuery: String = "",
-    val activeFilter: ServerFilter = ServerFilter.ALL,
+    val protocolFilter: ProtocolFilter = ProtocolFilter.ALL,
     val settings: VpnSettings = VpnSettings(),
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val isLoadingApps: Boolean = false,
     val showAddServerDialog: Boolean = false,
-    val customProbeResult: ProbeResult = ProbeResult(),
+    val addServerError: String? = null,
     val elapsedMillis: Long = 0L,
     val infoMessage: String? = null
 ) {
     val allServers: List<VpnServer>
-        get() = customServers + publicServers
+        get() = configServers + customServers
+
+    val configuredCount: Int
+        get() = allServers.count { it.isConfigured }
+
+    /**
+     * Strictly hides offline and unconfigured servers, sorted by lowest real ping (ms) first.
+     */
+    val onlineServers: List<VpnServer>
+        get() = allServers
+            .filter { it.isConfigured && it.isOnline == true && it.latencyMs != null }
+            .sortedBy { it.latencyMs ?: Int.MAX_VALUE }
+
+    val offlineHiddenCount: Int
+        get() = allServers.count { it.isConfigured && it.isOnline == false }
+
+    val filteredOnlineServers: List<VpnServer>
+        get() {
+            val q = searchQuery.trim().lowercase(Locale.US)
+            return onlineServers
+                .filter { s ->
+                    when (protocolFilter) {
+                        ProtocolFilter.ALL -> true
+                        ProtocolFilter.WIREGUARD -> s.protocol == VpnProtocol.WIREGUARD
+                        ProtocolFilter.OPENVPN -> s.protocol == VpnProtocol.OPENVPN
+                    }
+                }
+                .filter { s ->
+                    if (q.isEmpty()) true
+                    else s.name.lowercase(Locale.US).contains(q) ||
+                        s.countryName.lowercase(Locale.US).contains(q) ||
+                        s.city.lowercase(Locale.US).contains(q) ||
+                        s.host.lowercase(Locale.US).contains(q) ||
+                        s.protocol.displayName.lowercase(Locale.US).contains(q)
+                }
+        }
 
     val selectedServer: VpnServer?
         get() {
-            val all = allServers
-            if (all.isEmpty()) return null
-            return all.find { it.id == selectedServerId }
-                ?: all.filter { it.isReachable == true }.minByOrNull { it.latencyMs ?: Int.MAX_VALUE }
-                ?: all.first()
-        }
-
-    val filteredServers: List<VpnServer>
-        get() {
-            val q = searchQuery.trim().lowercase(Locale.US)
-            return allServers
-                .filter { server ->
-                    when (activeFilter) {
-                        ServerFilter.ALL -> true
-                        ServerFilter.FASTEST -> server.isReachable == true
-                        ServerFilter.SOCKS5 -> server.protocol == ProxyProtocol.SOCKS5
-                        ServerFilter.HTTP -> server.protocol == ProxyProtocol.HTTP_CONNECT
-                        ServerFilter.CUSTOM -> server.isCustom
-                    }
-                }
-                .filter { server ->
-                    if (q.isEmpty()) true
-                    else server.name.lowercase(Locale.US).contains(q) ||
-                        server.countryName.lowercase(Locale.US).contains(q) ||
-                        server.host.lowercase(Locale.US).contains(q) ||
-                        server.protocol.displayName.lowercase(Locale.US).contains(q)
-                }
-                .sortedWith(
-                    compareByDescending<VpnServer> { it.isCustom }
-                        .thenByDescending { it.isReachable == true }
-                        .thenBy { it.latencyMs ?: Int.MAX_VALUE }
-                )
+            val online = onlineServers
+            if (online.isNotEmpty()) {
+                return online.find { it.id == selectedServerId } ?: online.first()
+            }
+            return allServers.find { it.id == selectedServerId } ?: allServers.firstOrNull()
         }
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = VpnPreferences(application)
+    private val openVpnController = OpenVpnController(application)
 
     val vpnStatus: StateFlow<VpnRuntimeStatus> = VpnStateHolder.status
         .stateIn(viewModelScope, SharingStarted.Eagerly, VpnRuntimeStatus())
 
     private val _uiState = MutableStateFlow(
         AppUiState(
+            configServers = VpnConfig.servers,
             customServers = prefs.loadCustomServers(),
-            publicServers = prefs.loadCachedPublicServers(),
-            selectedServerId = prefs.loadSelectedServerId(),
-            lastFetchMillis = prefs.getLastPublicFetchMs(),
+            selectedServerId = prefs.loadSelectedServerId() ?: VpnConfig.servers.firstOrNull()?.id,
             settings = prefs.loadSettings()
         )
     )
@@ -131,11 +131,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         startElapsedTicker()
-        refreshDirectIp()
+        refreshIpStatus()
         loadInstalledApps()
-        if (_uiState.value.publicServers.isEmpty()) {
-            refreshLiveServers(autoProbe = true)
-        }
+        pingAllServers()
+    }
+
+    override fun onCleared() {
+        openVpnController.release()
+        super.onCleared()
     }
 
     private fun startElapsedTicker() {
@@ -155,17 +158,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun connectSelectedServer() {
         val server = _uiState.value.selectedServer
-        if (server == null) {
+        if (server == null || !server.isConfigured) {
             _uiState.update {
-                it.copy(infoMessage = "Refresh live servers or add a custom SOCKS5/HTTP server first.")
+                it.copy(
+                    infoMessage = "Add your WireGuard keys or OpenVPN .ovpn in VpnConfig.kt (or tap + in Servers)."
+                )
             }
             return
         }
-        AeroVpnService.startConnect(getApplication(), server)
+
+        // Cleanly stop the opposite protocol if running
+        val activeProtocol = vpnStatus.value.activeServer?.protocol
+        if (vpnStatus.value.state == ConnectionState.CONNECTED || vpnStatus.value.state == ConnectionState.CONNECTING) {
+            if (activeProtocol == VpnProtocol.WIREGUARD && server.protocol == VpnProtocol.OPENVPN) {
+                WireGuardMonitorService.startDisconnect(getApplication())
+            } else if (activeProtocol == VpnProtocol.OPENVPN && server.protocol == VpnProtocol.WIREGUARD) {
+                openVpnController.disconnect()
+            }
+        }
+
+        when (server.protocol) {
+            VpnProtocol.WIREGUARD -> WireGuardMonitorService.startConnect(getApplication(), server)
+            VpnProtocol.OPENVPN -> openVpnController.connect(server)
+        }
     }
 
     fun disconnect() {
-        AeroVpnService.startDisconnect(getApplication())
+        when (vpnStatus.value.activeServer?.protocol) {
+            VpnProtocol.OPENVPN -> openVpnController.disconnect()
+            VpnProtocol.WIREGUARD -> WireGuardMonitorService.startDisconnect(getApplication())
+            null -> {
+                WireGuardMonitorService.startDisconnect(getApplication())
+                openVpnController.disconnect()
+            }
+        }
     }
 
     fun selectServer(server: VpnServer) {
@@ -177,255 +203,156 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(searchQuery = query) }
     }
 
-    fun updateFilter(filter: ServerFilter) {
-        _uiState.update { it.copy(activeFilter = filter) }
+    fun updateProtocolFilter(filter: ProtocolFilter) {
+        _uiState.update { it.copy(protocolFilter = filter) }
     }
 
     fun clearInfoMessage() {
         _uiState.update { it.copy(infoMessage = null) }
     }
 
-    fun refreshDirectIp() {
+    fun refreshIpStatus() {
         viewModelScope.launch {
             VpnStateHolder.setCheckingIp(true)
-            val direct = withContext(Dispatchers.IO) { IpLookupClient.fetchDirectIp() }
-            if (direct != null) {
-                VpnStateHolder.setDirectIp(direct)
-            }
-            val status = vpnStatus.value
-            val active = status.activeServer
-            if (status.state == ConnectionState.CONNECTED && active != null) {
-                val tunnel = withContext(Dispatchers.IO) { IpLookupClient.fetchExitIpViaProxy(active) }
-                if (tunnel != null) {
-                    VpnStateHolder.setTunnelIp(tunnel)
-                    VpnStateHolder.addLog(LogLevel.OK, "Exit IP verified: ${tunnel.ip} (${tunnel.locationLabel})")
+            val ip = withContext(Dispatchers.IO) { IpLookupClient.fetchCurrentIp() }
+            if (ip != null) {
+                if (vpnStatus.value.state == ConnectionState.CONNECTED) {
+                    VpnStateHolder.setTunnelIp(ip)
+                    VpnStateHolder.addLog(LogLevel.OK, "Exit IP verified: ${ip.ip} (${ip.locationLabel})")
                 } else {
-                    VpnStateHolder.addLog(LogLevel.WARN, "Exit IP check failed for ${active.endpoint}")
+                    VpnStateHolder.setDirectIp(ip)
                 }
             }
             VpnStateHolder.setCheckingIp(false)
         }
     }
 
-    fun refreshLiveServers(autoProbe: Boolean = true) {
-        if (_uiState.value.isFetchingServers) return
+    fun pingAllServers() {
+        if (_uiState.value.isPingingServers) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isFetchingServers = true, serverError = null) }
-            val result = withContext(Dispatchers.IO) { PublicServerFetcher.fetchLiveServers(maxCount = 32) }
-            result.onSuccess { servers ->
-                prefs.saveCachedPublicServers(servers)
-                val now = System.currentTimeMillis()
-                _uiState.update { current ->
-                    val newSelectedId = current.selectedServerId
-                        ?: current.customServers.firstOrNull()?.id
-                        ?: servers.firstOrNull()?.id
-                    current.copy(
-                        publicServers = servers,
-                        selectedServerId = newSelectedId,
-                        isFetchingServers = false,
-                        lastFetchMillis = now,
-                        serverError = null
-                    )
-                }
-                VpnStateHolder.addLog(LogLevel.INFO, "Fetched ${servers.size} live public proxy nodes.")
-                if (autoProbe) {
-                    probeAllServers()
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isFetchingServers = false,
-                        serverError = err.message ?: "Unable to fetch live server list."
-                    )
-                }
-                VpnStateHolder.addLog(LogLevel.WARN, err.message ?: "Public directory fetch failed.")
-            }
-        }
-    }
-
-    fun probeAllServers() {
-        if (_uiState.value.isTestingServers) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isTestingServers = true) }
+            _uiState.update { it.copy(isPingingServers = true) }
             val snapshot = _uiState.value.allServers
-            val semaphore = Semaphore(8)
+            val semaphore = Semaphore(6)
             val results = withContext(Dispatchers.IO) {
                 coroutineScope {
                     snapshot.map { server ->
                         async {
                             semaphore.withPermit {
-                                val ms = UpstreamProxyClient.probeServer(server, timeoutMs = 3500)
-                                server.id to ms
+                                val pingMs = ServerPingProbe.measurePingMs(server, timeoutSec = 2)
+                                server.id to pingMs
                             }
                         }
                     }.awaitAll().toMap()
                 }
             }
+
             _uiState.update { current ->
+                val updatedConfig = current.configServers.map { s ->
+                    if (!s.isConfigured) {
+                        s.copy(latencyMs = null, isOnline = null)
+                    } else {
+                        val ms = results[s.id]
+                        s.copy(latencyMs = ms, isOnline = ms != null)
+                    }
+                }
                 val updatedCustom = current.customServers.map { s ->
-                    if (results.containsKey(s.id)) {
+                    if (!s.isConfigured) {
+                        s.copy(latencyMs = null, isOnline = null)
+                    } else {
                         val ms = results[s.id]
-                        s.copy(latencyMs = ms, isReachable = ms != null)
-                    } else s
+                        s.copy(latencyMs = ms, isOnline = ms != null)
+                    }
                 }
-                val updatedPublic = current.publicServers.map { s ->
-                    if (results.containsKey(s.id)) {
-                        val ms = results[s.id]
-                        s.copy(latencyMs = ms, isReachable = ms != null)
-                    } else s
-                }
-                prefs.saveCustomServers(updatedCustom)
-                prefs.saveCachedPublicServers(updatedPublic)
-                val bestOnline = (updatedCustom + updatedPublic)
-                    .filter { it.isReachable == true }
+
+                val fastest = (updatedConfig + updatedCustom)
+                    .filter { it.isConfigured && it.isOnline == true && it.latencyMs != null }
                     .minByOrNull { it.latencyMs ?: Int.MAX_VALUE }
-                val keepSelected = (updatedCustom + updatedPublic)
-                    .find { it.id == current.selectedServerId }
+
+                val currentSelection = (updatedConfig + updatedCustom).find { it.id == current.selectedServerId }
                 val nextSelectedId = when {
-                    keepSelected?.isCustom == true -> keepSelected.id
-                    keepSelected?.isReachable == true -> keepSelected.id
-                    bestOnline != null -> bestOnline.id
+                    currentSelection?.isOnline == true -> currentSelection.id
+                    fastest != null -> fastest.id
                     else -> current.selectedServerId
                 }
                 if (nextSelectedId != current.selectedServerId) {
                     prefs.saveSelectedServerId(nextSelectedId)
                 }
+
                 current.copy(
+                    configServers = updatedConfig,
                     customServers = updatedCustom,
-                    publicServers = updatedPublic,
                     selectedServerId = nextSelectedId,
-                    isTestingServers = false
+                    isPingingServers = false
                 )
             }
-            val onlineCount = results.values.count { it != null }
-            VpnStateHolder.addLog(
-                LogLevel.OK,
-                "Server probe finished: $onlineCount / ${results.size} nodes reachable."
-            )
-        }
-    }
 
-    fun probeSingleServer(server: VpnServer) {
-        viewModelScope.launch {
-            val ms = withContext(Dispatchers.IO) {
-                UpstreamProxyClient.probeServer(server, timeoutMs = 4500)
-            }
-            _uiState.update { current ->
-                val updatedCustom = current.customServers.map {
-                    if (it.id == server.id) it.copy(latencyMs = ms, isReachable = ms != null) else it
-                }
-                val updatedPublic = current.publicServers.map {
-                    if (it.id == server.id) it.copy(latencyMs = ms, isReachable = ms != null) else it
-                }
-                prefs.saveCustomServers(updatedCustom)
-                prefs.saveCachedPublicServers(updatedPublic)
-                current.copy(
-                    customServers = updatedCustom,
-                    publicServers = updatedPublic,
-                    infoMessage = if (ms != null) {
-                        "${server.name} responded in ${ms} ms"
-                    } else {
-                        "${server.name} is unreachable right now"
-                    }
+            val onlineCount = results.values.count { it != null }
+            val configured = snapshot.count { it.isConfigured }
+            if (configured > 0) {
+                VpnStateHolder.addLog(
+                    LogLevel.INFO,
+                    "Ping check complete: $onlineCount / $configured servers online."
                 )
             }
         }
     }
 
     fun setAddServerDialogVisible(visible: Boolean) {
-        _uiState.update {
-            it.copy(
-                showAddServerDialog = visible,
-                customProbeResult = ProbeResult()
-            )
-        }
+        _uiState.update { it.copy(showAddServerDialog = visible, addServerError = null) }
     }
 
-    fun testCustomServerCandidate(
-        host: String,
-        portText: String,
-        protocol: ProxyProtocol,
-        username: String,
-        password: String
-    ) {
-        val port = portText.trim().toIntOrNull()
-        if (host.trim().isEmpty() || port == null || port !in 1..65535) {
-            _uiState.update {
-                it.copy(customProbeResult = ProbeResult(error = "Enter a valid host/IP and port (1–65535)."))
-            }
-            return
-        }
-        val candidate = VpnServer(
-            id = "probe",
-            name = host.trim(),
-            host = host.trim(),
-            port = port,
-            protocol = protocol,
-            countryCode = "",
-            countryName = "",
-            username = username.trim(),
-            password = password
-        )
-        viewModelScope.launch {
-            _uiState.update { it.copy(customProbeResult = ProbeResult(isTesting = true)) }
-            val ms = withContext(Dispatchers.IO) {
-                UpstreamProxyClient.probeServer(candidate, timeoutMs = 5000)
-            }
-            _uiState.update {
-                it.copy(
-                    customProbeResult = if (ms != null) {
-                        ProbeResult(latencyMs = ms)
-                    } else {
-                        ProbeResult(error = "No ${protocol.displayName} handshake response.")
-                    }
-                )
-            }
-        }
-    }
-
-    fun addCustomServer(
+    fun importServerConfig(
+        protocol: VpnProtocol,
         name: String,
-        host: String,
-        portText: String,
-        protocol: ProxyProtocol,
         countryCode: String,
-        username: String,
-        password: String
+        rawText: String
     ): Boolean {
-        val cleanHost = host.trim()
-        val port = portText.trim().toIntOrNull() ?: return false
-        if (cleanHost.isEmpty() || port !in 1..65535) return false
         val cc = countryCode.trim().uppercase(Locale.US).take(2)
         val countryName = if (cc.length == 2) {
             runCatching { Locale("", cc).getDisplayCountry(Locale.ENGLISH) }.getOrDefault(cc)
         } else "Custom"
-        val server = VpnServer(
-            id = "custom:${UUID.randomUUID()}",
-            name = name.trim().ifEmpty { "$cleanHost:$port" },
-            host = cleanHost,
-            port = port,
-            protocol = protocol,
-            countryCode = cc,
-            countryName = countryName,
-            username = username.trim(),
-            password = password,
-            isCustom = true,
-            source = "Custom"
-        )
-        _uiState.update { current ->
-            val updated = listOf(server) + current.customServers
-            prefs.saveCustomServers(updated)
-            prefs.saveSelectedServerId(server.id)
-            current.copy(
-                customServers = updated,
-                selectedServerId = server.id,
-                showAddServerDialog = false,
-                customProbeResult = ProbeResult(),
-                infoMessage = "Added ${server.name}"
+
+        val parsed = when (protocol) {
+            VpnProtocol.WIREGUARD -> parseWireGuardConfig(
+                rawText = rawText,
+                name = name,
+                countryCode = cc,
+                countryName = countryName,
+                id = "wg_${UUID.randomUUID().toString().take(8)}"
+            )
+
+            VpnProtocol.OPENVPN -> parseOpenVpnConfig(
+                rawText = rawText,
+                name = name,
+                countryCode = cc,
+                countryName = countryName,
+                id = "ovpn_${UUID.randomUUID().toString().take(8)}"
             )
         }
-        probeSingleServer(server)
-        return true
+        return parsed.fold(
+            onSuccess = { server ->
+                _uiState.update { current ->
+                    val updated = listOf(server) + current.customServers
+                    prefs.saveCustomServers(updated)
+                    prefs.saveSelectedServerId(server.id)
+                    current.copy(
+                        customServers = updated,
+                        selectedServerId = server.id,
+                        showAddServerDialog = false,
+                        addServerError = null,
+                        infoMessage = "Imported ${server.name} (${server.protocol.displayName})"
+                    )
+                }
+                pingAllServers()
+                true
+            },
+            onFailure = { err ->
+                _uiState.update {
+                    it.copy(addServerError = err.message ?: "Invalid ${protocol.displayName} config.")
+                }
+                false
+            }
+        )
     }
 
     fun deleteCustomServer(server: VpnServer) {
@@ -433,11 +360,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { current ->
             val updated = current.customServers.filterNot { it.id == server.id }
             prefs.saveCustomServers(updated)
-            val newSelected = if (current.selectedServerId == server.id) {
-                (updated + current.publicServers).firstOrNull()?.id
+            val nextSelected = if (current.selectedServerId == server.id) {
+                (current.configServers + updated).firstOrNull()?.id
             } else current.selectedServerId
-            prefs.saveSelectedServerId(newSelected)
-            current.copy(customServers = updated, selectedServerId = newSelected)
+            prefs.saveSelectedServerId(nextSelected)
+            current.copy(customServers = updated, selectedServerId = nextSelected)
         }
     }
 

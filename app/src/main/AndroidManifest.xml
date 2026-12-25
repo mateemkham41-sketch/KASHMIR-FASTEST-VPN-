@@ -17,6 +17,7 @@
     </queries>
 
     <application
+        android:name=".AeroVpnApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -38,8 +39,9 @@
             </intent-filter>
         </activity>
 
+        <!-- Official WireGuard GoBackend VpnService -->
         <service
-            android:name=".vpn.engine.AeroVpnService"
+            android:name="com.wireguard.android.backend.GoBackend$VpnService"
             android:exported="false"
             android:foregroundServiceType="specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">
@@ -48,7 +50,17 @@
             </intent-filter>
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-initiated VPN tunnel forwarding device traffic through a configured SOCKS5 or HTTP proxy server" />
+                android:value="User-initiated WireGuard VPN tunnel service" />
+        </service>
+
+        <!-- Persistent status notification & Disconnect action monitor -->
+        <service
+            android:name=".vpn.engine.WireGuardMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Shows live WireGuard VPN status and speed telemetry" />
         </service>
     </application>
 

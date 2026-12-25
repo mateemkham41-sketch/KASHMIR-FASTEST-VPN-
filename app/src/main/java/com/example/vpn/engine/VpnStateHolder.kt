@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Shared singleton reactive state bridging [AeroVpnService] and the Compose UI.
+ * Shared singleton reactive state bridging [WireGuardMonitorService] and the Compose UI.
  */
 object VpnStateHolder {
     private val _status = MutableStateFlow(VpnRuntimeStatus())
@@ -30,7 +30,7 @@ object VpnStateHolder {
                 stats = TunnelStats()
             )
         }
-        addLog(LogLevel.INFO, "Connecting to ${server.name} (${server.protocol.displayName} ${server.endpoint})…")
+        addLog(LogLevel.INFO, "Starting WireGuard tunnel → ${server.name} (${server.endpoint})…")
     }
 
     fun setConnected(server: VpnServer, dnsIp: String) {
@@ -43,7 +43,7 @@ object VpnStateHolder {
                 activeDnsIp = dnsIp
             )
         }
-        addLog(LogLevel.OK, "TUN interface active (10.88.0.2/32) · DNS $dnsIp")
+        addLog(LogLevel.OK, "WireGuard tunnel UP · Routing full TCP & UDP · DNS $dnsIp")
     }
 
     fun setDisconnected(message: String? = null) {
@@ -56,7 +56,7 @@ object VpnStateHolder {
                 stats = TunnelStats()
             )
         }
-        addLog(LogLevel.INFO, message ?: "Tunnel closed cleanly.")
+        addLog(LogLevel.INFO, message ?: "WireGuard tunnel closed.")
     }
 
     fun setError(message: String) {
@@ -76,20 +76,18 @@ object VpnStateHolder {
         bytesOut: Long,
         downBps: Long,
         upBps: Long,
-        activeSessions: Int,
-        dnsRelayed: Long
+        latestHandshakeMs: Long
     ) {
         _status.update { current ->
-            val newDownHist = (current.stats.downloadHistory.drop(1) + downBps)
-            val newUpHist = (current.stats.uploadHistory.drop(1) + upBps)
+            val newDownHist = current.stats.downloadHistory.drop(1) + downBps
+            val newUpHist = current.stats.uploadHistory.drop(1) + upBps
             current.copy(
                 stats = TunnelStats(
                     bytesIn = bytesIn,
                     bytesOut = bytesOut,
                     downloadBps = downBps,
                     uploadBps = upBps,
-                    activeTcpSessions = activeSessions,
-                    dnsQueriesRelayed = dnsRelayed,
+                    latestHandshakeMs = latestHandshakeMs,
                     downloadHistory = newDownHist,
                     uploadHistory = newUpHist
                 )
@@ -112,8 +110,7 @@ object VpnStateHolder {
     fun addLog(level: LogLevel, message: String) {
         val entry = LogEntry(System.currentTimeMillis(), level, message)
         _status.update { current ->
-            val updated = (listOf(entry) + current.logs).take(60)
-            current.copy(logs = updated)
+            current.copy(logs = (listOf(entry) + current.logs).take(60))
         }
     }
 

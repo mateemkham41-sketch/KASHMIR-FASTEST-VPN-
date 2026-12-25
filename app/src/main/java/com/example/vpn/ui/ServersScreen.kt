@@ -1,5 +1,7 @@
 package com.example.vpn.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -54,11 +55,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,33 +66,31 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.ui.theme.AeroColors
-import com.example.vpn.model.ProxyProtocol
+import com.example.vpn.model.VpnProtocol
 import com.example.vpn.model.VpnServer
+import java.io.BufferedReader
+import java.io.InputStreamReader
 
 @Composable
 fun ServersScreen(
     uiState: AppUiState,
     activeServerId: String?,
     onSelectAndConnect: (VpnServer) -> Unit,
-    onRefreshLive: () -> Unit,
-    onProbeAll: () -> Unit,
-    onProbeSingle: (VpnServer) -> Unit,
+    onPingAll: () -> Unit,
     onDeleteCustom: (VpnServer) -> Unit,
     onSearchChange: (String) -> Unit,
-    onFilterChange: (ServerFilter) -> Unit,
+    onFilterChange: (ProtocolFilter) -> Unit,
     onOpenAddDialog: () -> Unit,
     onDismissAddDialog: () -> Unit,
-    onTestCandidate: (String, String, ProxyProtocol, String, String) -> Unit,
-    onSaveCustom: (String, String, String, ProxyProtocol, String, String, String) -> Boolean,
+    onImportConfig: (VpnProtocol, String, String, String) -> Boolean,
     modifier: Modifier = Modifier
 ) {
-    val servers = uiState.filteredServers
-    val onlineCount = uiState.allServers.count { it.isReachable == true }
+    val onlineServers = uiState.filteredOnlineServers
 
-    Box(
+    PremiumVpnBackdrop(
+        accentColor = AeroColors.Cyan,
+        showWorldMesh = false,
         modifier = modifier
-            .fillMaxSize()
-            .background(AeroColors.Bg)
     ) {
         Column(
             modifier = Modifier
@@ -111,62 +109,44 @@ fun ServersScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Server Nodes",
+                        text = "VPN Servers",
                         style = MaterialTheme.typography.headlineSmall,
                         color = AeroColors.TextPrimary
                     )
                     Text(
                         text = when {
-                            uiState.isFetchingServers -> "Fetching live SOCKS5 & HTTP directory…"
-                            uiState.isTestingServers -> "Measuring real handshake latency…"
-                            else -> "$onlineCount online · ${uiState.allServers.size} total nodes"
+                            uiState.isPingingServers -> "Measuring real ICMP ping…"
+                            onlineServers.isNotEmpty() -> {
+                                val hidden = uiState.offlineHiddenCount
+                                if (hidden > 0) "${onlineServers.size} online · $hidden offline hidden"
+                                else "${onlineServers.size} online · sorted by lowest ping"
+                            }
+                            uiState.configuredCount == 0 -> "WireGuard & OpenVPN ready in VpnConfig.kt"
+                            else -> "0 online · ${uiState.offlineHiddenCount} offline hidden"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = AeroColors.TextSecondary
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onProbeAll,
-                        enabled = !uiState.isTestingServers && uiState.allServers.isNotEmpty(),
-                        modifier = Modifier.testTag("probe_all_servers_button")
-                    ) {
-                        if (uiState.isTestingServers) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = AeroColors.Emerald,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_bolt),
-                                contentDescription = "Test all servers",
-                                tint = AeroColors.Emerald,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onRefreshLive,
-                        enabled = !uiState.isFetchingServers,
-                        modifier = Modifier.testTag("refresh_servers_button")
-                    ) {
-                        if (uiState.isFetchingServers) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = AeroColors.Cyan,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = stringResource(R.string.cd_refresh_servers),
-                                tint = AeroColors.Cyan,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                IconButton(
+                    onClick = onPingAll,
+                    enabled = !uiState.isPingingServers,
+                    modifier = Modifier.testTag("refresh_servers_button")
+                ) {
+                    if (uiState.isPingingServers) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = AeroColors.Cyan,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.cd_refresh_servers),
+                            tint = AeroColors.Cyan,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
             }
@@ -182,7 +162,7 @@ fun ServersScreen(
                     .testTag("server_search_input"),
                 placeholder = {
                     Text(
-                        text = "Search country, city, IP, or protocol",
+                        text = "Search country, city, protocol, or host",
                         color = AeroColors.TextMuted,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -208,8 +188,8 @@ fun ServersScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = AeroColors.SurfaceCard,
-                    unfocusedContainerColor = AeroColors.SurfaceCard,
+                    focusedContainerColor = AeroColors.SurfaceOverlay,
+                    unfocusedContainerColor = AeroColors.SurfaceOverlay,
                     focusedBorderColor = AeroColors.Cyan,
                     unfocusedBorderColor = AeroColors.RimBorder,
                     focusedTextColor = AeroColors.TextPrimary,
@@ -217,26 +197,21 @@ fun ServersScreen(
                 )
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Filter chips row
+            // Protocol filter chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ServerFilter.entries.forEach { filter ->
-                    val selected = uiState.activeFilter == filter
+                ProtocolFilter.entries.forEach { filter ->
+                    val selected = uiState.protocolFilter == filter
                     FilterChip(
                         selected = selected,
                         onClick = { onFilterChange(filter) },
-                        label = {
-                            Text(
-                                text = filter.label,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        },
+                        label = { Text(filter.label, style = MaterialTheme.typography.bodySmall) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AeroColors.Cyan.copy(alpha = 0.2f),
                             selectedLabelColor = AeroColors.Cyan,
@@ -249,75 +224,77 @@ fun ServersScreen(
                             borderColor = AeroColors.RimBorder,
                             selectedBorderColor = AeroColors.Cyan.copy(alpha = 0.6f)
                         ),
-                        modifier = Modifier.testTag("filter_chip_${filter.name.lowercase()}")
-                    )
-                }
-            }
-
-            // Helpful status banner for public nodes
-            if (uiState.serverError != null) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = AeroColors.Coral.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, AeroColors.Coral.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = uiState.serverError,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AeroColors.TextPrimary,
-                        modifier = Modifier.padding(12.dp)
+                        modifier = Modifier.testTag("filter_${filter.name.lowercase()}")
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Server list or empty state
-            if (servers.isEmpty()) {
+            // Strictly online servers sorted by lowest ping first
+            if (onlineServers.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(24.dp)
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = AeroColors.SurfaceOverlay,
+                        border = BorderStroke(1.dp, premiumGlassBorderBrush(AeroColors.Cyan)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_globe),
-                            contentDescription = null,
-                            tint = AeroColors.TextMuted,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = if (uiState.isFetchingServers) "Loading live servers…"
-                            else "No matching servers yet",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = AeroColors.TextPrimary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Tap Refresh for live public nodes or add your own SOCKS5 / HTTP proxy for fastest speed.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AeroColors.TextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = onRefreshLive) {
-                                Text("Refresh Live")
-                            }
-                            Button(
-                                onClick = onOpenAddDialog,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AeroColors.Cyan,
-                                    contentColor = AeroColors.TextOnAccent
-                                )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(24.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(AeroColors.SurfaceCardHigh),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text("Add Custom")
+                                Text(text = "🇩🇪", fontSize = 28.sp)
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = when {
+                                    uiState.isPingingServers -> "Pinging VPN servers…"
+                                    uiState.configuredCount == 0 -> "Germany · Frankfurt Ready"
+                                    else -> "No Online Servers Found"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AeroColors.TextPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = when {
+                                    uiState.configuredCount == 0 ->
+                                        "Offline and unconfigured servers are hidden automatically. Add your real WireGuard keys or OpenVPN .ovpn profile in VpnConfig.kt, or tap + to pick/paste a .conf or .ovpn file."
+                                    else ->
+                                        "All configured servers matching this filter are offline or unreachable and hidden."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AeroColors.TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(18.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(onClick = onPingAll) {
+                                    Text("Re-Ping")
+                                }
+                                Button(
+                                    onClick = onOpenAddDialog,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AeroColors.Cyan,
+                                        contentColor = AeroColors.TextOnAccent
+                                    )
+                                ) {
+                                    Text("Import Profile")
+                                }
                             }
                         }
                     }
@@ -328,28 +305,12 @@ fun ServersScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 92.dp)
                 ) {
-                    item(key = "hint_card") {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = AeroColors.SurfaceCardHigh.copy(alpha = 0.65f),
-                            border = BorderStroke(1.dp, AeroColors.RimBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Free public nodes vary in speed. For guaranteed fast Telegram & browsing, tap + to add a private SOCKS5 or HTTP proxy.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AeroColors.TextSecondary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                            )
-                        }
-                    }
-                    items(servers, key = { it.id }) { server ->
-                        ServerListRow(
+                    items(onlineServers, key = { it.id }) { server ->
+                        VpnServerRow(
                             server = server,
                             isSelected = server.id == uiState.selectedServer?.id,
                             isActiveConnected = server.id == activeServerId,
                             onSelect = { onSelectAndConnect(server) },
-                            onProbe = { onProbeSingle(server) },
                             onDelete = if (server.isCustom) ({ onDeleteCustom(server) }) else null
                         )
                     }
@@ -357,7 +318,6 @@ fun ServersScreen(
             }
         }
 
-        // FAB to add custom SOCKS5/HTTP server
         FloatingActionButton(
             onClick = onOpenAddDialog,
             containerColor = AeroColors.Cyan,
@@ -376,50 +336,48 @@ fun ServersScreen(
     }
 
     if (uiState.showAddServerDialog) {
-        AddCustomServerDialog(
-            probeResult = uiState.customProbeResult,
+        ImportVpnProfileDialog(
+            errorMessage = uiState.addServerError,
             onDismiss = onDismissAddDialog,
-            onTest = onTestCandidate,
-            onSave = onSaveCustom
+            onImport = onImportConfig
         )
     }
 }
 
 @Composable
-private fun ServerListRow(
+private fun VpnServerRow(
     server: VpnServer,
     isSelected: Boolean,
     isActiveConnected: Boolean,
     onSelect: () -> Unit,
-    onProbe: () -> Unit,
     onDelete: (() -> Unit)?
 ) {
-    val borderColor = when {
-        isActiveConnected -> AeroColors.Emerald.copy(alpha = 0.7f)
-        isSelected -> AeroColors.Cyan.copy(alpha = 0.65f)
-        else -> AeroColors.RimBorder
-    }
-
+    val pingMs = server.latencyMs ?: 0
     val pingColor = when {
-        server.isReachable == false -> AeroColors.Coral
-        server.latencyMs == null -> AeroColors.TextMuted
-        server.latencyMs < 250 -> AeroColors.Emerald
-        server.latencyMs < 700 -> AeroColors.Amber
+        pingMs < 90 -> AeroColors.Emerald
+        pingMs < 200 -> AeroColors.Amber
         else -> AeroColors.Coral
     }
+    val protoColor = if (server.protocol == VpnProtocol.OPENVPN) AeroColors.Amber else AeroColors.Cyan
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onSelect),
-        shape = RoundedCornerShape(18.dp),
-        color = AeroColors.SurfaceCard,
-        border = BorderStroke(if (isSelected || isActiveConnected) 1.5.dp else 1.dp, borderColor)
+        shape = RoundedCornerShape(20.dp),
+        color = AeroColors.SurfaceOverlay,
+        border = BorderStroke(
+            if (isSelected || isActiveConnected) 1.5.dp else 1.dp,
+            premiumGlassBorderBrush(
+                accent = if (isActiveConnected) AeroColors.Emerald else if (isSelected) AeroColors.Cyan else AeroColors.RimBorder,
+                emphasized = isSelected || isActiveConnected
+            )
+        )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -444,58 +402,56 @@ private fun ServerListRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (server.isCustom) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = AeroColors.Cyan.copy(alpha = 0.16f)
-                        ) {
-                            Text(
-                                text = "CUSTOM",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AeroColors.Cyan,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                            )
-                        }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = protoColor.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = server.protocol.badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = protoColor,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(3.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (server.protocol == VpnProtocol.OPENVPN) {
+                        "${server.ovpnTransport} · ${server.endpoint}"
+                    } else {
+                        server.endpoint
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AeroColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Real ping pill
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = pingColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, pingColor.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(6.dp)
                             .clip(CircleShape)
                             .background(pingColor)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "${server.protocol.displayName} · ${server.endpoint}",
+                        text = "$pingMs ms",
                         style = MaterialTheme.typography.labelSmall,
-                        color = AeroColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = pingColor
                     )
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = when {
-                        isActiveConnected -> "Connected · ${server.latencyMs?.let { "$it ms" } ?: "active"}"
-                        server.isReachable == false -> "Offline / timeout"
-                        server.latencyMs != null -> "${server.latencyMs} ms · ${server.source}"
-                        else -> "Not tested · ${server.source}"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isActiveConnected) AeroColors.Emerald else pingColor
-                )
-            }
-
-            IconButton(onClick = onProbe) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_bolt),
-                    contentDescription = stringResource(R.string.cd_test_server),
-                    tint = AeroColors.Cyan,
-                    modifier = Modifier.size(19.dp)
-                )
             }
 
             if (onDelete != null) {
@@ -525,20 +481,44 @@ private fun ServerListRow(
 }
 
 @Composable
-private fun AddCustomServerDialog(
-    probeResult: ProbeResult,
+private fun ImportVpnProfileDialog(
+    errorMessage: String?,
     onDismiss: () -> Unit,
-    onTest: (String, String, ProxyProtocol, String, String) -> Unit,
-    onSave: (String, String, String, ProxyProtocol, String, String, String) -> Boolean
+    onImport: (VpnProtocol, String, String, String) -> Boolean
 ) {
-    var name by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf("1080") }
-    var countryCode by remember { mutableStateOf("") }
-    var protocol by remember { mutableStateOf(ProxyProtocol.SOCKS5) }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var formError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var selectedProtocol by remember { mutableStateOf(VpnProtocol.OPENVPN) }
+    var name by remember { mutableStateOf("Germany · Frankfurt") }
+    var countryCode by remember { mutableStateOf("DE") }
+    var configText by remember { mutableStateOf("") }
+
+    // Zero-permission Android Storage Access Framework file picker for .ovpn / .conf
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val content = BufferedReader(InputStreamReader(stream)).readText()
+                    configText = content
+                    if (content.contains("[Interface]", ignoreCase = true)) {
+                        selectedProtocol = VpnProtocol.WIREGUARD
+                    } else if (content.contains("remote ", ignoreCase = true)) {
+                        selectedProtocol = VpnProtocol.OPENVPN
+                    }
+                }
+            }
+        }
+    }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = AeroColors.Cyan,
+        unfocusedBorderColor = AeroColors.RimBorder,
+        focusedTextColor = AeroColors.TextPrimary,
+        unfocusedTextColor = AeroColors.TextPrimary,
+        focusedLabelColor = AeroColors.Cyan,
+        unfocusedLabelColor = AeroColors.TextSecondary
+    )
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -559,30 +539,29 @@ private fun AddCustomServerDialog(
                     .padding(20.dp)
             ) {
                 Text(
-                    text = "Add Proxy Server",
+                    text = "Import VPN Profile",
                     style = MaterialTheme.typography.titleLarge,
                     color = AeroColors.TextPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Connect any real SOCKS5 or HTTP CONNECT server for dedicated speed and IP change.",
+                    text = "Pick a .ovpn or .conf file from your device, or paste the profile contents below.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AeroColors.TextSecondary
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Protocol selector
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProxyProtocol.entries.forEach { p ->
-                        val sel = protocol == p
+                    VpnProtocol.entries.forEach { proto ->
+                        val sel = selectedProtocol == proto
                         FilterChip(
                             selected = sel,
-                            onClick = {
-                                protocol = p
-                                if (port == "1080" && p == ProxyProtocol.HTTP_CONNECT) port = "8080"
-                                if (port == "8080" && p == ProxyProtocol.SOCKS5) port = "1080"
+                            onClick = { selectedProtocol = proto },
+                            label = {
+                                Text(
+                                    if (proto == VpnProtocol.OPENVPN) "OpenVPN (.ovpn)" else "WireGuard (.conf)"
+                                )
                             },
-                            label = { Text(p.displayName) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = AeroColors.Cyan.copy(alpha = 0.2f),
                                 selectedLabelColor = AeroColors.Cyan
@@ -590,147 +569,99 @@ private fun AddCustomServerDialog(
                         )
                     }
                 }
-
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val fieldColors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AeroColors.Cyan,
-                    unfocusedBorderColor = AeroColors.RimBorder,
-                    focusedTextColor = AeroColors.TextPrimary,
-                    unfocusedTextColor = AeroColors.TextPrimary,
-                    focusedLabelColor = AeroColors.Cyan,
-                    unfocusedLabelColor = AeroColors.TextSecondary
-                )
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Label (e.g. Frankfurt Private)") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { filePicker.launch(arrayOf("*/*")) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pick_profile_file_button")
+                ) {
+                    Text(
+                        if (selectedProtocol == VpnProtocol.OPENVPN) "Pick .ovpn File from Device"
+                        else "Pick .conf File from Device"
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = host,
-                        onValueChange = { host = it; formError = null },
-                        label = { Text("Host / IP *") },
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Server name") },
                         singleLine = true,
                         colors = fieldColors,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1.8f)
-                            .testTag("custom_host_input")
+                        modifier = Modifier.weight(1.8f)
                     )
                     OutlinedTextField(
-                        value = port,
-                        onValueChange = { port = it.filter(Char::isDigit).take(5); formError = null },
-                        label = { Text("Port *") },
+                        value = countryCode,
+                        onValueChange = { countryCode = it.uppercase().filter { c -> c in 'A'..'Z' }.take(2) },
+                        label = { Text("CC") },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         colors = fieldColors,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("custom_port_input")
+                        modifier = Modifier.weight(0.7f)
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 OutlinedTextField(
-                    value = countryCode,
-                    onValueChange = { countryCode = it.uppercase().filter { c -> c in 'A'..'Z' }.take(2) },
-                    label = { Text("Country code (optional, e.g. US, DE, SG)") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text("Username (opt)") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("Password (opt)") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        colors = fieldColors,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Inline test result
-                if (probeResult.isTesting || probeResult.latencyMs != null || probeResult.error != null || formError != null) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    val text = when {
-                        formError != null -> formError!!
-                        probeResult.isTesting -> "Testing ${protocol.displayName} handshake…"
-                        probeResult.latencyMs != null -> "Reachable! Handshake latency: ${probeResult.latencyMs} ms"
-                        else -> probeResult.error ?: ""
-                    }
-                    val color = when {
-                        probeResult.latencyMs != null -> AeroColors.Emerald
-                        probeResult.isTesting -> AeroColors.Cyan
-                        else -> AeroColors.Coral
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = color.copy(alpha = 0.14f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    value = configText,
+                    onValueChange = { configText = it },
+                    label = {
                         Text(
-                            text = text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = color,
-                            modifier = Modifier.padding(10.dp)
+                            if (selectedProtocol == VpnProtocol.OPENVPN) "OpenVPN .ovpn contents"
+                            else "WireGuard .conf contents"
                         )
-                    }
+                    },
+                    placeholder = {
+                        Text(
+                            text = if (selectedProtocol == VpnProtocol.OPENVPN) {
+                                "client\ndev tun\nproto udp\nremote ip 1194\n<ca>\n-----BEGIN CERTIFICATE-----\n..."
+                            } else {
+                                "[Interface]\nPrivateKey = ...\nAddress = 10.0.0.2/32\n\n[Peer]\nPublicKey = ...\nEndpoint = ip:51820"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AeroColors.TextMuted
+                        )
+                    },
+                    minLines = 6,
+                    maxLines = 10,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vpn_config_input")
+                )
+
+                if (errorMessage != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AeroColors.Coral
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    OutlinedButton(
-                        onClick = { onTest(host, port, protocol, username, password) },
-                        enabled = !probeResult.isTesting,
-                        modifier = Modifier.testTag("test_custom_server_button")
-                    ) {
-                        Text(stringResource(R.string.action_test))
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.action_cancel), color = AeroColors.TextSecondary)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onDismiss) {
-                            Text(stringResource(R.string.action_cancel), color = AeroColors.TextSecondary)
-                        }
-                        Button(
-                            onClick = {
-                                val ok = onSave(name, host, port, protocol, countryCode, username, password)
-                                if (!ok) formError = "Enter a valid host/IP and port (1–65535)."
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AeroColors.Cyan,
-                                contentColor = AeroColors.TextOnAccent
-                            ),
-                            modifier = Modifier.testTag("save_custom_server_button")
-                        ) {
-                            Text(stringResource(R.string.action_save))
-                        }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { onImport(selectedProtocol, name, countryCode, configText) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AeroColors.Cyan,
+                            contentColor = AeroColors.TextOnAccent
+                        ),
+                        modifier = Modifier.testTag("save_vpn_config_button")
+                    ) {
+                        Text(stringResource(R.string.action_save))
                     }
                 }
             }

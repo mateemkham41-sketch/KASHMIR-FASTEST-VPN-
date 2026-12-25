@@ -17,6 +17,7 @@ object AeroColors {
     val CyanDeep = com.example.ui.theme.CyanDeep
     val Emerald = EmeraldProtected
     val EmeraldSoft = com.example.ui.theme.EmeraldSoft
+    val GoldAccent = KashmirGold
     val Amber = AmberWarn
     val Coral = CoralError
     val TextPrimary = InkPrimary

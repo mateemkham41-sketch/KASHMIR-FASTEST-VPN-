@@ -158,7 +158,7 @@ private fun AeroTunnelApp(viewModel: MainViewModel) {
                     uiState = uiState,
                     onToggleConnection = toggleConnection,
                     onOpenServers = { currentTab = AeroTab.SERVERS },
-                    onVerifyIp = viewModel::refreshDirectIp,
+                    onVerifyIp = viewModel::refreshIpStatus,
                     modifier = contentModifier
                 )
 
@@ -176,16 +176,13 @@ private fun AeroTunnelApp(viewModel: MainViewModel) {
                             requestStartVpn()
                         }
                     },
-                    onRefreshLive = { viewModel.refreshLiveServers(autoProbe = true) },
-                    onProbeAll = viewModel::probeAllServers,
-                    onProbeSingle = viewModel::probeSingleServer,
+                    onPingAll = viewModel::pingAllServers,
                     onDeleteCustom = viewModel::deleteCustomServer,
                     onSearchChange = viewModel::updateSearchQuery,
-                    onFilterChange = viewModel::updateFilter,
+                    onFilterChange = viewModel::updateProtocolFilter,
                     onOpenAddDialog = { viewModel.setAddServerDialogVisible(true) },
                     onDismissAddDialog = { viewModel.setAddServerDialogVisible(false) },
-                    onTestCandidate = viewModel::testCustomServerCandidate,
-                    onSaveCustom = viewModel::addCustomServer,
+                    onImportConfig = viewModel::importServerConfig,
                     modifier = contentModifier
                 )
 
@@ -241,27 +238,33 @@ private fun AeroTunnelApp(viewModel: MainViewModel) {
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 contentWindowInsets = WindowInsets.safeDrawing,
                 bottomBar = {
-                    NavigationBar(
-                        containerColor = AeroColors.SurfaceCard,
-                        tonalElevation = 0.dp,
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
-                        AeroTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { currentTab = tab },
-                                icon = { TabIcon(tab = tab) },
-                                label = { Text(stringResource(tab.labelRes)) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = AeroColors.Cyan,
-                                    selectedTextColor = AeroColors.Cyan,
-                                    unselectedIconColor = AeroColors.TextMuted,
-                                    unselectedTextColor = AeroColors.TextMuted,
-                                    indicatorColor = AeroColors.Cyan.copy(alpha = 0.16f)
-                                ),
-                                modifier = Modifier.testTag(tab.tag)
-                            )
+                    androidx.compose.foundation.layout.Column {
+                        androidx.compose.material3.HorizontalDivider(
+                            color = AeroColors.RimBorder.copy(alpha = 0.7f),
+                            thickness = 0.75.dp
+                        )
+                        NavigationBar(
+                            containerColor = AeroColors.SurfaceCard,
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            AeroTab.entries.forEach { tab ->
+                                val selected = currentTab == tab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { currentTab = tab },
+                                    icon = { TabIcon(tab = tab) },
+                                    label = { Text(stringResource(tab.labelRes)) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = AeroColors.Cyan,
+                                        selectedTextColor = AeroColors.Cyan,
+                                        unselectedIconColor = AeroColors.TextMuted,
+                                        unselectedTextColor = AeroColors.TextMuted,
+                                        indicatorColor = AeroColors.Cyan.copy(alpha = 0.16f)
+                                    ),
+                                    modifier = Modifier.testTag(tab.tag)
+                                )
+                            }
                         }
                     }
                 }
