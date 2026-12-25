@@ -15,7 +15,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.vpn.data.VpnPreferences
 import com.example.vpn.model.LogLevel
-import com.example.vpn.model.ProxyProtocol
+
 import com.example.vpn.model.VpnServer
 import com.example.vpn.model.formatSpeed
 import com.example.vpn.network.IpLookupClient
